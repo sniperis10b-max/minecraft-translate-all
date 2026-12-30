@@ -1,0 +1,38 @@
+name: translate
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/run.yml", "chain.py"]
+concurrency:
+  group: translate
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: translate
+        run: |
+          set -o pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          {
+            pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+            pip install -q "transformers==4.57.1" "ctranslate2==4.9.5" sentencepiece "numpy<2" "setuptools<80"
+            ct2-transformers-converter --model facebook/nllb-200-distilled-600M --output_dir model --quantization int8
+            python -u chain.py nllb ${{ matrix.shard }} 16
+          } 2>&1 | tee /tmp/run.log
+      - name: save log
+        if: always()
+        run: |
+          tail -c 20000 /tmp/run.log > log_${{ matrix.shard }}.txt
+          git add log_*.txt && git commit -qm "log ${{ matrix.shard }}" && for i in $(seq 15); do git pull -q --rebase && git push -q && break; sleep $((RANDOM % 8 + 2)); done
