@@ -1,4 +1,4 @@
-"""이름을 NLLB 의 모든 언어로 한 번씩 번역하고 한국어로 되돌립니다."""
+"""이름을 NLLB 의 웹 문서가 풍부한 언어로 한 번씩 번역하고 한국어로 되돌립니다."""
 import glob, json, os, random, re, subprocess, sys, time, urllib.request
 import ctranslate2
 from transformers import AutoTokenizer
@@ -11,6 +11,10 @@ JOSA = re.compile(r"^(이\(가\)|은\(는\)|을\(를\)|와\(과\)|\(으\)로)\s*
 NAME = re.compile(r"^(item|block|entity|enchantment|effect|biome)\.minecraft\.[a-z0-9_]+$")
 CHECK = {5, 10, 25, 50, 75, 100, 125, 150, 175}
 STOP = int(os.environ.get("STOP", 999))
+# 성경 위주로 학습된 희귀 언어를 빼고, 웹 문서가 풍부한 언어만 거칩니다.
+WEB = set("""afr als arb ast azj bel ben bos bul cat ces cym dan deu ell epo est eus fin fra gle glg guj heb hin hrv hun hye
+ind isl ita jpn kan kat kaz lit ltz lvs mal mar mkd mlt nld nno nob npi pan pes pol por ron rus sin slk slv spa srp swe swh
+tam tel tgl tha tur ukr urd uzn vie zho zsm""".split())
 LIMIT = 5.1 * 3600
 start = time.time()
 
@@ -23,8 +27,9 @@ def pieces(text):
             for y in [JOSA.sub("", x.strip()).strip()] if re.search("[가-힣A-Za-z]", y)]
 
 
+full = [v for k, v in src.items() if NAME.match(k) and "%" not in v and v.strip()]
 rest = [v for k, v in src.items() if k.split(".")[0] in GROUPS and not (NAME.match(k) and "%" not in v)]
-names = list(dict.fromkeys(p for v in rest for p in pieces(v)))
+names = list(dict.fromkeys(full + [p for v in rest for p in pieces(v)]))
 KIND, SHARD, SHARDS = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 names = names[SHARD::SHARDS]
 HF = {"m2m": "facebook/m2m100_418M", "nllb": "facebook/nllb-200-distilled-600M"}[KIND]
@@ -62,9 +67,9 @@ def translate(texts, s, t):
 
 def save(step, cur, route, final=False):
     ko = translate(cur, route[step - 1], KO)
-    os.makedirs(f"out/{KIND}/{SHARD}", exist_ok=True)
+    os.makedirs(f"out/web/{SHARD}", exist_ok=True)
     json.dump({"step": step, "route": route[:step] + [KO], "final": final, "minutes": round((time.time() - start) / 60, 1),
-               "src": names, "cur": cur, "names": dict(zip(names, ko))}, open(f"out/{KIND}/{SHARD}/ko_{step:03d}.json", "w"), ensure_ascii=False, indent=0)
+               "src": names, "cur": cur, "names": dict(zip(names, ko))}, open(f"out/web/{SHARD}/ko_{step:03d}.json", "w"), ensure_ascii=False, indent=0)
     for c in (["git", "add", "out"], ["git", "commit", "-qm", f"{KIND} {SHARD} step {step}"]):
         subprocess.run(c, check=True)
     for _ in range(20):
@@ -74,12 +79,13 @@ def save(step, cur, route, final=False):
         time.sleep(random.uniform(2, 8))
 
 
-route = [c for c in codes if c not in (KO, EN)]
+route = [c for c in codes if c[:3] in WEB]
+assert len(route) == len(WEB), WEB - {c[:3] for c in route}
 random.Random(100).shuffle(route)
 route = ([EN] + route)[:STOP]
 print(len(names), "names", len(route), "languages", flush=True)
 cur, prev, done = names, KO, 0
-for f in sorted(glob.glob(f"out/{KIND}/{SHARD}/ko_*.json")):  # 끊겼으면 이어서
+for f in sorted(glob.glob(f"out/web/{SHARD}/ko_*.json")):  # 끊겼으면 이어서
     d = json.load(open(f))
     if d["src"] == names and d["route"][:-1] == route[:d["step"]]:
         cur, done, prev = d["cur"], d["step"], route[d["step"] - 1]

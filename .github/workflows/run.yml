@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,7 +29,7 @@ jobs:
             pip install -q torch --index-url https://download.pytorch.org/whl/cpu
             pip install -q "transformers==4.57.1" "ctranslate2==4.9.5" sentencepiece "numpy<2" "setuptools<80"
             ct2-transformers-converter --model facebook/nllb-200-distilled-600M --output_dir model --quantization int8
-            python -u chain.py nllb ${{ matrix.shard }} 16
+            python -u chain.py nllb ${{ matrix.shard }} 20
           } 2>&1 | tee /tmp/run.log
       - name: save log
         if: always()
